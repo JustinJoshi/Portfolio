@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 FREE = ROOT / "free" / "index.html"
 THANKS = ROOT / "free" / "thanks" / "index.html"
+KIT = ROOT / "free" / "kit" / "index.html"
 
 
 class Page(HTMLParser):
@@ -46,7 +47,7 @@ def local_paths(tags, page_path):
 
 def check():
     errors = []
-    for path in (FREE, THANKS):
+    for path in (FREE, THANKS, KIT):
         if not path.is_file():
             errors.append(f"missing page: {path.relative_to(ROOT)}")
     if errors:
@@ -54,6 +55,8 @@ def check():
 
     free = parse(FREE)
     thanks = parse(THANKS)
+    kit = parse(KIT)
+    kit_text = KIT.read_text(encoding="utf-8")
 
     forms = [a for t, a in free if t == "form" and a.get("name") == "free-signup"]
     if len(forms) != 1:
@@ -99,7 +102,23 @@ def check():
     if not any(a.get("id") == "free-video" for _, a in thanks):
         errors.append("thanks page has no #free-video")
 
-    for path, tags in ((FREE, free), (THANKS, thanks)):
+    if not any(t == "a" and a.get("href") == "/free/kit/" for t, a in thanks):
+        errors.append("thanks page does not link to /free/kit/")
+
+    kit_ids = {a.get("id") for _, a in kit}
+    for wanted in ("kit-steps", "kit-prompts", "kit-video", "kit-studio"):
+        if wanted not in kit_ids:
+            errors.append(f"kit page has no #{wanted}")
+    pres = [t for t, _ in kit if t == "pre"]
+    if len(pres) < 2:
+        errors.append(f"kit page has {len(pres)} <pre> blocks, want at least 2")
+    if not any(t == "meta" and a.get("name") == "robots" and a.get("content") == "noindex" for t, a in kit):
+        errors.append("kit page has no robots noindex meta")
+    for banned in ("/home/", "$"):
+        if banned in kit_text:
+            errors.append(f"kit page contains {banned!r}")
+
+    for path, tags in ((FREE, free), (THANKS, thanks), (KIT, kit)):
         for value, target in local_paths(tags, path):
             if not target.exists():
                 errors.append(f"{path.relative_to(ROOT)}: {value} does not exist")
@@ -113,7 +132,7 @@ def main():
         print(f"FAIL {error}")
     if errors:
         return 1
-    print("ok: free page form and thanks page check out")
+    print("ok: free page form, thanks page and kit page check out")
     return 0
 
 
